@@ -5,7 +5,6 @@ import tiktoken
 from loguru import logger
 
 from langchain_core.messages import ChatMessage
-from langchain_ollama import ChatOllama
 
 from langchain_community.document_loaders import PyPDFLoader
 from langchain_community.document_loaders import Docx2txtLoader
