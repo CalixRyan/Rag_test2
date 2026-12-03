@@ -5,9 +5,9 @@ langchain-core
 langchain-community
 langchain-text-splitters
 langserve
+fastapi
 faiss-cpu
 sentence-transformers
 pypdf
 pypdfium2
 docx2txt
-langchain-ollama
