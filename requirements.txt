@@ -1,0 +1,11 @@
+streamlit
+tiktoken
+loguru
+langchain-core
+langchain-community
+langchain-text-splitters
+langserve
+faiss-cpu
+sentence-transformers
+pypdf
+docx2txt
