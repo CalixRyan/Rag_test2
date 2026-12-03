@@ -10,3 +10,4 @@ sentence-transformers
 pypdf
 pypdfium2
 docx2txt
+langchain-ollama
