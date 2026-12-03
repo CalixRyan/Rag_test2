@@ -207,11 +207,10 @@ def main():
             else:
                 if history_text:
                     prompt_input = (
-                        "아래 이전 대화를 참고하여 현재 입력에 한국어로 간결하게 답변하세요. "
-                        "사용자가 알려준 주소, 전화번호 등 사실은 기억해서 답하되, "
-                        "현재 질문과 무관한 이전 정보는 억지로 섞지 마세요.\n\n"
-                        f"[이전 대화]\n{history_text}\n\n"
-                        f"[현재 입력]\n{user_input}"
+                        "아래 대화 기록을 참고해서 현재 입력에 한국어로 짧게 답하세요.\n\n"
+                        f"{history_text}\n\n"
+                        f"입력: {user_input}\n"
+                        "답변:"
                     )
                 else:
                     prompt_input = user_input
