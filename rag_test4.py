@@ -5,8 +5,6 @@ import streamlit as st
 import tiktoken
 from loguru import logger
 
-from langchain_ollama import ChatOllama
-
 from langchain_community.document_loaders import PyPDFLoader
 from langchain_community.document_loaders import Docx2txtLoader
 from langchain_community.document_loaders import UnstructuredPowerPointLoader
