@@ -146,11 +146,9 @@ def main():
 
         st.session_state.processComplete = True
 
-    # [추가] 지금 문서가 처리되어 있는지 사이드바에 표시
+    # 문서가 처리되어 있을 때만 사이드바에 표시 (노란 안내 문구는 없음)
     if st.session_state.processComplete:
         st.sidebar.success("문서 사용 중")
-    else:
-        st.sidebar.warning("문서 없음 - 파일을 올리고 Process를 눌러 주세요")
 
     def format_docs(docs):
         # 검색한 문서 결과를 하나의 문단으로 합쳐줍니다.
