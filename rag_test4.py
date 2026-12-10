@@ -1,16 +1,17 @@
-import json
 import os
+import json
+
 import streamlit as st
 import tiktoken
 from loguru import logger
 
-from langchain_core.messages import ChatMessage
+from langchain_ollama import ChatOllama
 
 from langchain_community.document_loaders import PyPDFLoader
 from langchain_community.document_loaders import Docx2txtLoader
 from langchain_community.document_loaders import UnstructuredPowerPointLoader
 
-from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_core.output_parsers import StrOutputParser
 
@@ -19,40 +20,23 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnablePassthrough
 from langserve import RemoteRunnable
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-HISTORY_FILE = os.path.join(BASE_DIR, "chat_history.json")
+# [추가] 대화 기록과 벡터DB를 저장할 위치
+HISTORY_FILE = "chat_history.json"
+FAISS_DIR = "faiss_index"
 
 
-def save_messages_to_file(messages):
-    """대화 기록을 JSON 파일에 저장"""
-    data = [{"role": msg.role, "content": msg.content} for msg in messages]
-    with open(HISTORY_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-
-
-def load_messages_from_file():
-    """재시작 시 JSON 파일에서 이전 대화 기록 불러오기"""
+# [추가] 파일에서 대화 기록 불러오기
+def load_history():
     if os.path.exists(HISTORY_FILE):
-        try:
-            with open(HISTORY_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            return [
-                ChatMessage(role=item["role"], content=item["content"])
-                for item in data
-            ]
-        except Exception as e:
-            logger.error(f"히스토리 로드 실패: {e}")
+        with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
     return []
 
 
-def format_history_text(messages, max_turns=10):
-    """이전 대화 기록을 프롬프트용 문자열로 변환"""
-    recent = messages[-max_turns:]
-    lines = []
-    for msg in recent:
-        role_label = "사용자" if msg.role == "user" else "AI"
-        lines.append(f"- {role_label}: {msg.content}")
-    return "\n".join(lines)
+# [추가] 대화 기록을 파일에 저장하기
+def save_history(messages):
+    with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+        json.dump(messages, f, ensure_ascii=False, indent=2)
 
 
 def tiktoken_len(text):
@@ -93,19 +77,23 @@ def get_text_chunks(text):
     return chunks
 
 
-def get_vectorstore(text_chunks):
-    embeddings = HuggingFaceEmbeddings(
+# [변경] 임베딩 모델은 한 번만 로드해서 재사용 (새로고침할 때마다 다시 로드하지 않도록)
+@st.cache_resource
+def get_embeddings():
+    return HuggingFaceEmbeddings(
         model_name="jhgan/ko-sroberta-multitask",
         model_kwargs={'device': 'cpu'},
         encode_kwargs={'normalize_embeddings': True}
     )
-    vectordb = FAISS.from_documents(text_chunks, embeddings)
+
+
+def get_vectorstore(text_chunks):
+    vectordb = FAISS.from_documents(text_chunks, get_embeddings())
+    vectordb.save_local(FAISS_DIR)  # [추가] 벡터DB를 폴더에 저장
     return vectordb
 
 
 def main():
-
-    global retriever
 
     st.set_page_config(
         page_title="Streamlit_remote_RAG",
@@ -113,26 +101,18 @@ def main():
 
     st.title("_RAG_test4 :red[Q/A Chat]_ :books:")
 
+    # [변경] 처음 열릴 때(새로고침 포함) 파일에서 대화 기록을 불러옴
     if "messages" not in st.session_state:
-        st.session_state["messages"] = load_messages_from_file()
+        st.session_state["messages"] = load_history()
 
-    if "display_messages" not in st.session_state:
-        st.session_state["display_messages"] = []
-
-    # 채팅 대화기록을 점검
-    if "store" not in st.session_state:
-        st.session_state["store"] = dict()
-
+    # [변경] 메시지를 dict로 저장 (ChatMessage 객체는 JSON으로 저장이 안 됨)
     def print_history():
-        for msg in st.session_state.display_messages:
-            st.chat_message(msg.role).write(msg.content)
+        for msg in st.session_state.messages:
+            st.chat_message(msg["role"]).write(msg["content"])
 
     def add_history(role, content):
-        st.session_state.messages.append(ChatMessage(role=role, content=content))
-        save_messages_to_file(st.session_state.messages)
-
-    def add_display(role, content):
-        st.session_state.display_messages.append(ChatMessage(role=role, content=content))
+        st.session_state.messages.append({"role": role, "content": content})
+        save_history(st.session_state.messages)  # 추가할 때마다 파일에 저장
 
     if "processComplete" not in st.session_state:
         st.session_state.processComplete = None
@@ -140,9 +120,25 @@ def main():
     if "retriever" not in st.session_state:
         st.session_state.retriever = None
 
+    # [추가] 새로고침 후에도 저장해 둔 벡터DB가 있으면 다시 불러옴
+    if st.session_state.retriever is None and os.path.exists(FAISS_DIR):
+        vectorstore = FAISS.load_local(
+            FAISS_DIR, get_embeddings(),
+            allow_dangerous_deserialization=True  # 내가 직접 만든 파일이라 허용
+        )
+        st.session_state.retriever = vectorstore.as_retriever(search_type='mmr')
+        st.session_state.processComplete = True
+
     with st.sidebar:
         uploaded_files = st.file_uploader("Upload your file", type=['pdf', 'docx'], accept_multiple_files=True)
         process = st.button("Process")
+
+        # [추가] 대화 기록 지우기 버튼
+        if st.button("대화 기록 지우기"):
+            st.session_state.messages = []
+            if os.path.exists(HISTORY_FILE):
+                os.remove(HISTORY_FILE)
+            st.rerun()
 
     if process:
         files_text = get_text(uploaded_files)
@@ -157,22 +153,38 @@ def main():
         # 검색한 문서 결과를 하나의 문단으로 합쳐줍니다.
         return "\n\n".join(doc.page_content for doc in docs)
 
+    # [추가] 지금까지의 대화를 글로 만들어 주는 함수 (LLM에게 같이 보내기 위해)
+    def get_history_text():
+        # 마지막 메시지는 방금 입력한 질문이라 빼고, 최근 10개만 사용
+        recent = st.session_state.messages[:-1][-10:]
+        lines = []
+        for msg in recent:
+            name = "사용자" if msg["role"] == "user" else "AI"
+            lines.append(f"{name}: {msg['content']}")
+        return "\n".join(lines)
+
+    # [변경] 프롬프트에 이전 대화({history})를 추가
     RAG_PROMPT_TEMPLATE = """당신은 동서울대학교 컴퓨터소프트웨어과 안내 AI 입니다.
-        이전 대화 기록과 검색된 문맥을 사용하여 질문에 맞는 답변을 30단어 이내로 하세요.
+        검색된 문맥과 이전 대화 내용을 사용하여 질문에 맞는 답변을 30단어 이내로 하세요.
+        사용자가 이전 대화에서 알려준 정보도 답변에 활용하세요.
         답을 모른다면 모른다고 답변하세요.
-        Chat History: {chat_history}
+        이전 대화:
+        {history}
         Question: {question}
         Context: {context}
         Answer:"""
 
+    CHAT_PROMPT_TEMPLATE = """이전 대화 내용을 참고하여 다음의 질문에 간결하게 답변해 주세요.
+        사용자가 이전 대화에서 알려준 정보도 답변에 활용하세요.
+        이전 대화:
+        {history}
+        질문: {input}"""
+
     print_history()
 
     if user_input := st.chat_input("메시지를 입력해 주세요"):
-        history_text = format_history_text(st.session_state.messages)
-
-        # 사용자가 입력한 내용
+        #사용자가 입력한 내용
         add_history("user", user_input)
-        add_display("user", user_input)
         st.chat_message("user").write(f"{user_input}")
         with st.chat_message("assistant"):
 
@@ -181,6 +193,7 @@ def main():
 
             if st.session_state.processComplete == True:
                 prompt1 = ChatPromptTemplate.from_template(RAG_PROMPT_TEMPLATE)
+                prompt1 = prompt1.partial(history=get_history_text())  # [추가] 이전 대화 넣기
 
                 retriever = st.session_state['retriever']
                 # 체인을 생성합니다.
@@ -188,7 +201,6 @@ def main():
                     {
                         "context": retriever | format_docs,
                         "question": RunnablePassthrough(),
-                        "chat_history": lambda _: history_text if history_text else "없음",
                     }
                     | prompt1
                     | llm
@@ -200,36 +212,21 @@ def main():
                 for chunk in answer:
                     chunks.append(chunk)
                     chat_container.markdown("".join(chunks))
-                full_answer = "".join(chunks)
-                add_history("ai", full_answer)
-                add_display("ai", full_answer)
+                add_history("assistant", "".join(chunks))
 
             else:
-                if history_text:
-                    prompt_input = (
-                        "아래 대화 기록을 참고해서 현재 입력에 한국어로 짧게 답하세요.\n\n"
-                        f"{history_text}\n\n"
-                        f"입력: {user_input}\n"
-                        "답변:"
-                    )
-                else:
-                    prompt_input = user_input
-
-                prompt2 = ChatPromptTemplate.from_template(
-                    "다음의 질문에 간결하게 답변해 주세요:\n{input}"
-                )
+                prompt2 = ChatPromptTemplate.from_template(CHAT_PROMPT_TEMPLATE)
+                prompt2 = prompt2.partial(history=get_history_text())  # [추가] 이전 대화 넣기
 
                 # 체인을 생성합니다.
                 chain = prompt2 | llm | StrOutputParser()
 
-                answer = chain.stream(prompt_input)  # 문서에 대한 질의
+                answer = chain.stream(user_input)  # 문서에 대한 질의
                 chunks = []
                 for chunk in answer:
                     chunks.append(chunk)
                     chat_container.markdown("".join(chunks))
-                full_answer = "".join(chunks)
-                add_history("ai", full_answer)
-                add_display("ai", full_answer)
+                add_history("assistant", "".join(chunks))
 
 
 if __name__ == '__main__':
