@@ -99,9 +99,10 @@ def main():
 
     st.title("_RAG_test4 :red[Q/A Chat]_ :books:")
 
-    # [변경] 처음 열릴 때(새로고침 포함) 파일에서 대화 기록을 불러옴
+    # [변경] 화면에 보여줄 대화는 새로고침하면 빈 상태로 시작
+    #        (LLM이 기억할 대화는 chat_history.json 파일에 따로 계속 저장됨)
     if "messages" not in st.session_state:
-        st.session_state["messages"] = load_history()
+        st.session_state["messages"] = []
 
     # [변경] 메시지를 dict로 저장 (ChatMessage 객체는 JSON으로 저장이 안 됨)
     def print_history():
@@ -109,8 +110,12 @@ def main():
             st.chat_message(msg["role"]).write(msg["content"])
 
     def add_history(role, content):
+        # 1) 화면용 기록에 추가
         st.session_state.messages.append({"role": role, "content": content})
-        save_history(st.session_state.messages)  # 추가할 때마다 파일에 저장
+        # 2) 기억용 기록(파일)에도 추가해서 저장
+        all_history = load_history()
+        all_history.append({"role": role, "content": content})
+        save_history(all_history)
 
     if "processComplete" not in st.session_state:
         st.session_state.processComplete = None
@@ -153,8 +158,8 @@ def main():
 
     # [추가] 지금까지의 대화를 글로 만들어 주는 함수 (LLM에게 같이 보내기 위해)
     def get_history_text():
-        # 마지막 메시지는 방금 입력한 질문이라 빼고, 최근 10개만 사용
-        recent = st.session_state.messages[:-1][-10:]
+        # 화면이 아니라 파일에 저장된 전체 기록에서 최근 10개를 사용
+        recent = load_history()[-10:]
         lines = []
         for msg in recent:
             name = "사용자" if msg["role"] == "user" else "AI"
@@ -181,6 +186,8 @@ def main():
     print_history()
 
     if user_input := st.chat_input("메시지를 입력해 주세요"):
+        # [추가] 이번 질문을 저장하기 전에 이전 대화를 먼저 가져옴
+        history_text = get_history_text()
         #사용자가 입력한 내용
         add_history("user", user_input)
         st.chat_message("user").write(f"{user_input}")
@@ -191,7 +198,7 @@ def main():
 
             if st.session_state.processComplete == True:
                 prompt1 = ChatPromptTemplate.from_template(RAG_PROMPT_TEMPLATE)
-                prompt1 = prompt1.partial(history=get_history_text())  # [추가] 이전 대화 넣기
+                prompt1 = prompt1.partial(history=history_text)  # [추가] 이전 대화 넣기
 
                 retriever = st.session_state['retriever']
                 # 체인을 생성합니다.
@@ -214,7 +221,7 @@ def main():
 
             else:
                 prompt2 = ChatPromptTemplate.from_template(CHAT_PROMPT_TEMPLATE)
-                prompt2 = prompt2.partial(history=get_history_text())  # [추가] 이전 대화 넣기
+                prompt2 = prompt2.partial(history=history_text)  # [추가] 이전 대화 넣기
 
                 # 체인을 생성합니다.
                 chain = prompt2 | llm | StrOutputParser()
