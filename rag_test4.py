@@ -136,12 +136,6 @@ def main():
         uploaded_files = st.file_uploader("Upload your file", type=['pdf', 'docx'], accept_multiple_files=True)
         process = st.button("Process")
 
-        # [추가] 대화 기록 지우기 버튼
-        if st.button("대화 기록 지우기"):
-            st.session_state.messages = []
-            if os.path.exists(HISTORY_FILE):
-                os.remove(HISTORY_FILE)
-            st.rerun()
 
     if process:
         files_text = get_text(uploaded_files)
