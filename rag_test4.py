@@ -146,6 +146,12 @@ def main():
 
         st.session_state.processComplete = True
 
+    # [추가] 지금 문서가 처리되어 있는지 사이드바에 표시
+    if st.session_state.processComplete:
+        st.sidebar.success("문서 사용 중")
+    else:
+        st.sidebar.warning("문서 없음 - 파일을 올리고 Process를 눌러 주세요")
+
     def format_docs(docs):
         # 검색한 문서 결과를 하나의 문단으로 합쳐줍니다.
         return "\n\n".join(doc.page_content for doc in docs)
@@ -168,21 +174,21 @@ def main():
         답을 모른다면 모른다고 답변하세요.
         이전 대화는 오래된 것부터 순서대로 적혀 있고, 맨 아래가 가장 최근 대화입니다.
         질문이 "위의 답변", "방금 말한 것"처럼 이전 대화를 가리키면 맨 아래의 AI 답변을 기준으로 하고, 검색된 문맥은 무시하세요.
-        사용자가 다른 언어를 요청하면 그 언어로, 그렇지 않으면 한국어로 답변하세요.
         이전 대화:
         {history}
         Question: {question}
         Context: {context}
+        (사용자가 다른 언어를 요청하지 않았다면 반드시 한국어로 답변하세요.)
         Answer:"""
 
     CHAT_PROMPT_TEMPLATE = """이전 대화 내용을 참고하여 다음의 질문에 간결하게 답변해 주세요.
         사용자가 이전 대화에서 알려준 정보도 답변에 활용하세요.
         이전 대화는 오래된 것부터 순서대로 적혀 있고, 맨 아래가 가장 최근 대화입니다.
         질문이 "위의 답변", "방금 말한 것"처럼 이전 대화를 가리키면 맨 아래의 AI 답변을 기준으로 하세요.
-        사용자가 다른 언어를 요청하면 그 언어로, 그렇지 않으면 한국어로 답변하세요.
         이전 대화:
         {history}
         질문: {input}
+        (사용자가 다른 언어를 요청하지 않았다면 반드시 한국어로 답변하세요.)
         답변:"""
 
     print_history()
